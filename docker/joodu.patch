@@ -1,0 +1,63 @@
+--- a/src/data/shifts_datamodule.py
++++ b/src/data/shifts_datamodule.py
+@@ -52,19 +52,19 @@
+ 
+     def prepare_data(self) -> None:
+         ShiftsDataset(
+-            self.root, self.map_phase_to_set["train"], self.train_transform, self.local_radius, self.azure)
++            self.root, self.map_phase_to_set["train"], self.train_transform, self.local_radius)
+         ShiftsDataset(
+-            self.root, self.map_phase_to_set["val"], self.val_transform, self.local_radius, self.azure)
++            self.root, self.map_phase_to_set["val"], self.val_transform, self.local_radius)
+         ShiftsDataset(
+-            self.root, self.map_phase_to_set["test"], self.val_transform, self.local_radius, self.azure)
++            self.root, self.map_phase_to_set["test"], self.val_transform, self.local_radius)
+ 
+     def setup(self, stage: Optional[str] = None) -> None:
+         self.train_dataset = ShiftsDataset(
+-            self.root, self.map_phase_to_set["train"], self.train_transform, self.local_radius, self.azure)
++            self.root, self.map_phase_to_set["train"], self.train_transform, self.local_radius)
+         self.val_dataset = ShiftsDataset(
+-            self.root, self.map_phase_to_set["val"], self.val_transform, self.local_radius, self.azure)
++            self.root, self.map_phase_to_set["val"], self.val_transform, self.local_radius)
+         self.test_dataset = ShiftsDataset(
+-            self.root, self.map_phase_to_set["test"], self.val_transform, self.local_radius, self.azure)
++            self.root, self.map_phase_to_set["test"], self.val_transform, self.local_radius)
+ 
+     def train_dataloader(self):
+         return DataLoader(self.train_dataset, batch_size=self.train_batch_size, shuffle=self.shuffle,
+@@ -99,8 +99,8 @@
+         parser.add_argument('--train_set_name', type=str, default="train")
+         parser.add_argument('--val_set_name', type=str, default="dev")
+         parser.add_argument('--test_set_name', type=str, default="eval")
+-        args = parent_parser.parse_args()
+-        if args.azure:
++        args, _ = parent_parser.parse_known_args()
++        if getattr(args, "azure", False):
+             shifts_root = os.path.join(os.environ["INPUT_DATADIR"], "Shifts")
+         else:
+             shifts_root = os.path.join(proj_root, "data", "Shifts")
+--- a/eval.py
++++ b/eval.py
+@@ -54,6 +54,11 @@
+         checkpoint_path=args.uncertainty_model_path, **vars(args))
+     uncertainty_model.eval()
+ 
++    # run the networks on the GPU when available (upstream left them on the CPU)
++    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
++    traj_pred_model.to(device)
++    uncertainty_model.to(device)
++
+     # dataset
+     val_dataset = ShiftsDataset(root=args.shifts_root, split=args.split,
+                                 local_radius=traj_pred_model.hparams.local_radius)
+@@ -79,7 +84,8 @@
+             alpha = batch.ood[agent_index].detach().cpu().numpy()
+ 
+             # trajectory prediction
+-            traj_pred_model.validation_step(batch, i, eval=True)
++            batch = batch.to(device)
++            traj_pred_model.validation_step(batch, eval=True)
+             y_hat, pi, sigma = traj_pred_model.get_predictions(
+                 agent_index, numpy=True)
+             y_hat, pi = evaluator.select_top_d_trajectories(y_hat, pi)
